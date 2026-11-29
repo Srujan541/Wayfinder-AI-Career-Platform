@@ -174,10 +174,11 @@ export const InterviewGenerateRequestSchema = z.object({
 
 export const InterviewEvaluateRequestSchema = z.object({
   mode: z.literal("interview_evaluate"),
-  careerId: z.string().min(1),
+  careerId: z.string().trim().min(1),
   difficulty: z.enum(["Beginner", "Intermediate"]),
-  question: z.string().min(1),
-  focusTopic: z.string().min(1),
+  questionId: z.string().trim().min(1, "Missing questionId"),
+  question: z.string().trim().min(5, "Missing interview question"),
+  focusTopic: z.string().trim().min(1, "Missing focusTopic"),
   userAnswer: z.string().trim().min(5).max(3000),
   profile: StudentProfileSchema,
 });

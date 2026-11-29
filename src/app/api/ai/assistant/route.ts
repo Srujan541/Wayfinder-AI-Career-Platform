@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCareerById } from "@/data/careers";
 import {
   evaluateInterviewAnswerFallback,
   generateChatFallbackReply,
@@ -31,6 +32,19 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+
+  if (
+    (data.mode === "interview_generate" || data.mode === "interview_evaluate") &&
+    !getCareerById(data.careerId)
+  ) {
+    return NextResponse.json(
+      {
+        error: `Unknown target career "${data.careerId}". Please select a valid career path.`,
+      },
+      { status: 400 }
+    );
+  }
+
   const aiStatus = getAIServerConfigStatus();
 
   if (aiStatus.isApiKeyConfigured) {
@@ -44,7 +58,17 @@ export async function POST(request: Request) {
         return NextResponse.json({ source: "ai", ...result }, { status: 200 });
       }
       const result = await geminiProvider.evaluateInterviewAnswer(data);
-      return NextResponse.json({ source: "ai", ...result }, { status: 200 });
+      return NextResponse.json(
+        {
+          source: "ai",
+          evaluatedQuestionId: data.questionId,
+          evaluatedQuestion: data.question,
+          careerId: data.careerId,
+          difficulty: data.difficulty,
+          ...result,
+        },
+        { status: 200 }
+      );
     } catch (error) {
       const reason =
         error instanceof Error ? error.message : "Gemini API unavailable";
@@ -92,6 +116,10 @@ function buildFallbackResponse(
     {
       source: "fallback",
       fallbackReason,
+      evaluatedQuestionId: data.questionId,
+      evaluatedQuestion: data.question,
+      careerId: data.careerId,
+      difficulty: data.difficulty,
       ...evaluateInterviewAnswerFallback(data),
     },
     { status: 200 }

@@ -145,11 +145,13 @@ export function generateInterviewQuestionsFallback(
   const activeProject = req.projectsSummary?.[0]?.title;
   const ownedSkills = Object.keys(req.profile.selfRatedSkills);
 
+  const batchId = crypto.randomUUID().slice(0, 6);
+
   if (req.difficulty === "Beginner") {
     return {
       questions: [
         {
-          id: `${career.id}-beg-1`,
+          id: `${career.id}-beg-${batchId}-1`,
           difficulty: "Beginner",
           focusTopic: career.interviewPrep.coreTopics[0] ?? career.requiredSkills[0]?.name ?? "Fundamentals",
           question: career.interviewPrep.sampleQuestions[0] ??
@@ -157,14 +159,14 @@ export function generateInterviewQuestionsFallback(
           hint: "Define the concept simply, mention when to use it, and give one concrete example.",
         },
         {
-          id: `${career.id}-beg-2`,
+          id: `${career.id}-beg-${batchId}-2`,
           difficulty: "Beginner",
           focusTopic: ownedSkills[0] ?? career.technologies[0],
           question: `How have you applied ${ownedSkills.slice(0, 2).join(" and ") || career.technologies[0]} so far, and what tripped you up while learning it?`,
           hint: "Mention a specific mistake or bug you encountered and how you verified the fix.",
         },
         {
-          id: `${career.id}-beg-3`,
+          id: `${career.id}-beg-${batchId}-3`,
           difficulty: "Beginner",
           focusTopic: career.interviewPrep.coreTopics[1] ?? "Debugging & Workflow",
           question: career.interviewPrep.sampleQuestions[2] ??
@@ -172,7 +174,7 @@ export function generateInterviewQuestionsFallback(
           hint: "Cover reproducing the bug, inspecting inputs/logs, isolating the root cause, and verifying.",
         },
         {
-          id: `${career.id}-beg-4`,
+          id: `${career.id}-beg-${batchId}-4`,
           difficulty: "Beginner",
           focusTopic: "Learning & Growth Mindset",
           question: `What is the biggest skill gap you are currently working on for ${career.title}, and how are you practicing it?`,
@@ -185,7 +187,7 @@ export function generateInterviewQuestionsFallback(
   return {
     questions: [
       {
-        id: `${career.id}-int-1`,
+        id: `${career.id}-int-${batchId}-1`,
         difficulty: "Intermediate",
         focusTopic: career.interviewPrep.coreTopics[0] ?? career.title,
         question: career.interviewPrep.sampleQuestions[0] ??
@@ -193,7 +195,7 @@ export function generateInterviewQuestionsFallback(
         hint: "Explain time/cost/complexity trade-offs and when you would pick option A vs B.",
       },
       {
-        id: `${career.id}-int-2`,
+        id: `${career.id}-int-${batchId}-2`,
         difficulty: "Intermediate",
         focusTopic: career.interviewPrep.coreTopics[1] ?? "System & Reliability",
         question: career.interviewPrep.sampleQuestions[1] ??
@@ -201,7 +203,7 @@ export function generateInterviewQuestionsFallback(
         hint: "Describe concrete safeguards (input validation, error handling, monitoring/metrics).",
       },
       {
-        id: `${career.id}-int-3`,
+        id: `${career.id}-int-${batchId}-3`,
         difficulty: "Intermediate",
         focusTopic: activeProject ? `Project: ${activeProject}` : "Project Architecture",
         question: activeProject
@@ -210,7 +212,7 @@ export function generateInterviewQuestionsFallback(
         hint: "Be specific about components, data flow, testing strategy, and one bottleneck.",
       },
       {
-        id: `${career.id}-int-4`,
+        id: `${career.id}-int-${batchId}-4`,
         difficulty: "Intermediate",
         focusTopic: career.interviewPrep.coreTopics[2] ?? "Evaluation & Quality",
         question: `How do you measure correctness and quality before calling a ${career.title} deliverable "done"?`,
@@ -220,8 +222,15 @@ export function generateInterviewQuestionsFallback(
   };
 }
 
+const STOP_WORDS = new Set([
+  "what", "when", "where", "which", "explain", "difference", "between",
+  "would", "should", "could", "about", "using", "your", "with", "that",
+  "this", "from", "have", "into", "they", "them", "there", "their",
+  "does", "make", "how", "why", "and", "the", "for", "are", "you",
+]);
+
 /**
- * Evaluates a practice interview answer deterministically when Gemini is unavailable.
+ * Evaluates a practice interview answer deterministically against the exact submitted question.
  */
 export function evaluateInterviewAnswerFallback(
   req: InterviewEvaluateRequest
@@ -231,22 +240,28 @@ export function evaluateInterviewAnswerFallback(
   const words = answer.split(/\s+/).filter(Boolean);
   const lower = answer.toLowerCase();
 
-  const relevantKeywords = [
+  // Extract question-specific terms directly from the exact submitted question + focusTopic
+  const questionTerms = req.question
+    .toLowerCase()
+    .split(/[^a-z0-9+.#-]+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+
+  const domainTerms = [
     ...(career?.technologies ?? []),
     ...(career?.requiredSkills.map((s) => s.name) ?? []),
     req.focusTopic,
-    "example",
-    "trade-off",
-    "because",
-    "test",
-    "error",
-    "data",
-    "latency",
-    "validation",
-  ].map((k) => k.toLowerCase().split(/[\/\s]+/)).flat().filter((w) => w.length > 2);
+  ]
+    .flatMap((k) => k.toLowerCase().split(/[^a-z0-9+.#-]+/))
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
 
-  const matchedTerms = Array.from(
-    new Set(relevantKeywords.filter((kw) => lower.includes(kw)))
+  const matchedQuestionTerms = Array.from(
+    new Set(questionTerms.filter((kw) => lower.includes(kw)))
+  );
+  const matchedDomainTerms = Array.from(
+    new Set(domainTerms.filter((kw) => lower.includes(kw)))
+  );
+  const combinedMatched = Array.from(
+    new Set([...matchedQuestionTerms, ...matchedDomainTerms])
   );
 
   const hasConcreteExample =
@@ -274,13 +289,13 @@ export function evaluateInterviewAnswerFallback(
     );
   }
 
-  if (matchedTerms.length >= 2) {
+  if (combinedMatched.length >= 2) {
     strengths.push(
-      `Referenced relevant technical concepts (${matchedTerms.slice(0, 4).join(", ")}).`
+      `Directly addressed core concepts from the question (${combinedMatched.slice(0, 4).join(", ")}).`
     );
   } else {
     improvements.push(
-      `Include more domain-specific terminology tied to ${req.focusTopic} (${career?.technologies.slice(0, 3).join(", ") ?? "core tools"}).`
+      `Tie your explanation more explicitly to the question's key terms (${questionTerms.slice(0, 4).join(", ") || req.focusTopic}).`
     );
   }
 

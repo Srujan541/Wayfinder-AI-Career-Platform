@@ -412,7 +412,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
           questions,
           source,
           fallbackReason,
-          evaluations: current.interviewPractice?.evaluations ?? {},
+          // Always clear stale evaluations from previous question batches
+          evaluations: {},
         },
       });
     },
@@ -423,6 +424,13 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     (evaluation: InterviewEvaluation) => {
       const current = getCareerSnapshot();
       if (!current.interviewPractice) return;
+
+      const matchingQuestion = current.interviewPractice.questions.find(
+        (q) => q.id === evaluation.questionId
+      );
+      if (!matchingQuestion || matchingQuestion.question !== evaluation.question) {
+        return;
+      }
 
       writeCareerState({
         ...current,

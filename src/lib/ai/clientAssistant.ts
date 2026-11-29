@@ -131,21 +131,33 @@ export async function requestInterviewQuestions(
 export async function submitInterviewAnswer(params: {
   careerId: string;
   difficulty: "Beginner" | "Intermediate";
+  questionId: string;
   question: string;
   focusTopic: string;
   userAnswer: string;
   state: CareerState;
 }): Promise<
-  InterviewEvaluationResponse & { source: ResponseSource; fallbackReason?: string }
+  InterviewEvaluationResponse & {
+    evaluatedQuestionId: string;
+    evaluatedQuestion: string;
+    careerId: string;
+    difficulty: "Beginner" | "Intermediate";
+    source: ResponseSource;
+    fallbackReason?: string;
+  }
 > {
   if (!params.state.profile) {
     throw new Error("Profile is required before evaluating answers.");
+  }
+  if (!params.questionId.trim() || !params.question.trim()) {
+    throw new Error("Please select a valid interview question before submitting.");
   }
 
   return postAssistant({
     mode: "interview_evaluate",
     careerId: params.careerId,
     difficulty: params.difficulty,
+    questionId: params.questionId,
     question: params.question,
     focusTopic: params.focusTopic,
     userAnswer: params.userAnswer,

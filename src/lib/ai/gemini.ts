@@ -379,7 +379,7 @@ export class GeminiCareerProvider implements AIProvider {
     const career = getCareerById(req.careerId);
     const prompt = [
       "You are a technical interviewer preparing a student for entry-level opportunities.",
-      `Generate 4 realistic ${req.difficulty}-level technical and career interview questions for ${career?.title ?? req.careerId}.`,
+      `Generate 4 distinct, realistic ${req.difficulty}-level technical and career interview questions for ${career?.title ?? req.careerId}.`,
       "Tailor at least 1–2 questions to the student's existing skills or projects while testing core concepts for this career.",
       `Career Focus Topics: ${JSON.stringify(career?.interviewPrep.coreTopics ?? [])}`,
       `Student Profile: ${JSON.stringify({
@@ -389,12 +389,22 @@ export class GeminiCareerProvider implements AIProvider {
       })}`,
     ].join("\n\n");
 
-    return generateGeminiJson({
+    const generated = await generateGeminiJson({
       prompt,
       responseSchema: INTERVIEW_QUESTIONS_SCHEMA,
       zodSchema: InterviewQuestionsResponseSchema,
       temperature: 0.35,
     });
+
+    // Guarantee globally unique IDs server-side so questions never collide across batches
+    const batchId = crypto.randomUUID().slice(0, 8);
+    return {
+      questions: generated.questions.map((q, idx) => ({
+        ...q,
+        id: `${req.careerId}-${req.difficulty.toLowerCase()}-${batchId}-${idx + 1}`,
+        difficulty: req.difficulty,
+      })),
+    };
   }
 
   async evaluateInterviewAnswer(
@@ -403,11 +413,13 @@ export class GeminiCareerProvider implements AIProvider {
     const career = getCareerById(req.careerId);
     const prompt = [
       "You are a constructive technical interview coach evaluating a student's practice answer.",
+      "CRITICAL INSTRUCTION: Evaluate ONLY against the exact interview question provided inside <EXACT_QUESTION> below. Do NOT evaluate against any other question, framework, or assumed prompt.",
       "Be honest, encouraging, and specific—point out missing technical precision without pretending this guarantees hiring.",
-      `Target Career: ${career?.title ?? req.careerId} (${req.difficulty} level)`,
+      `Target Career: ${career?.title ?? req.careerId}`,
+      `Difficulty Level: ${req.difficulty}`,
       `Focus Topic: ${req.focusTopic}`,
-      `Question: ${req.question}`,
-      `Student Answer: ${req.userAnswer}`,
+      `<EXACT_QUESTION id="${req.questionId}">\n${req.question}\n</EXACT_QUESTION>`,
+      `<STUDENT_ANSWER>\n${req.userAnswer}\n</STUDENT_ANSWER>`,
       `Student Skills Context: ${JSON.stringify(req.profile.selfRatedSkills)}`,
     ].join("\n\n");
 

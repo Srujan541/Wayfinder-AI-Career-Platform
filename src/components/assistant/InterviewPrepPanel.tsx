@@ -66,16 +66,48 @@ export function InterviewPrepPanel() {
   const [genLoading, setGenLoading] = React.useState(false);
   const [evalLoading, setEvalLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const batchVersionRef = React.useRef(0);
 
   if (!profile) return null;
 
   const questions = practice?.questions ?? [];
   const activeQuestion =
     questions.find((q) => q.id === selectedQuestionId) ?? questions[0];
-  const activeEvaluation = activeQuestion
+
+  const rawEvaluation = activeQuestion
     ? practice?.evaluations[activeQuestion.id]
     : undefined;
+  const activeEvaluation =
+    rawEvaluation &&
+    activeQuestion &&
+    rawEvaluation.question === activeQuestion.question
+      ? rawEvaluation
+      : undefined;
+
   const selectedCareer = getCareerById(careerId);
+  const batchCareer = practice ? getCareerById(practice.careerId) : undefined;
+  const hasUnregeneratedSelectionChange = Boolean(
+    practice &&
+      questions.length > 0 &&
+      (practice.careerId !== careerId || practice.difficulty !== difficulty)
+  );
+
+  const handleSelectQuestion = (questionId: string) => {
+    if (evalLoading) return;
+    const nextQuestion = questions.find((q) => q.id === questionId);
+    if (!nextQuestion) return;
+
+    const existingEval = practice?.evaluations[nextQuestion.id];
+    const matchingAnswer =
+      existingEval && existingEval.question === nextQuestion.question
+        ? existingEval.userAnswer
+        : "";
+
+    setSelectedQuestionId(nextQuestion.id);
+    setAnswerText(matchingAnswer);
+    setShowHint(false);
+    setErrorMsg(null);
+  };
 
   const handleGenerateQuestions = async () => {
     setGenLoading(true);
@@ -83,6 +115,7 @@ export function InterviewPrepPanel() {
     setShowHint(false);
     try {
       const res = await requestInterviewQuestions(careerId, difficulty, state);
+      batchVersionRef.current += 1;
       saveInterviewQuestions(
         careerId,
         difficulty,
@@ -105,28 +138,53 @@ export function InterviewPrepPanel() {
 
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeQuestion) return;
-    if (answerText.trim().length < 5) {
+    if (!activeQuestion || !activeQuestion.id.trim() || !activeQuestion.question.trim()) {
+      setErrorMsg("No valid interview question is selected.");
+      return;
+    }
+
+    const trimmedAnswer = answerText.trim();
+    if (trimmedAnswer.length < 5) {
       setErrorMsg("Write at least a few words before submitting for feedback.");
       return;
     }
+
+    // Snapshot exact question context at submission time so async updates cannot mismatch
+    const submittedBatchVersion = batchVersionRef.current;
+    const submittedQuestion = activeQuestion;
+    const evaluationCareerId = practice?.careerId ?? careerId;
+    const evaluationDifficulty = submittedQuestion.difficulty ?? difficulty;
 
     setEvalLoading(true);
     setErrorMsg(null);
     try {
       const res = await submitInterviewAnswer({
-        careerId,
-        difficulty,
-        question: activeQuestion.question,
-        focusTopic: activeQuestion.focusTopic,
-        userAnswer: answerText,
+        careerId: evaluationCareerId,
+        difficulty: evaluationDifficulty,
+        questionId: submittedQuestion.id,
+        question: submittedQuestion.question,
+        focusTopic: submittedQuestion.focusTopic,
+        userAnswer: trimmedAnswer,
         state,
       });
 
+      if (submittedBatchVersion !== batchVersionRef.current) {
+        return;
+      }
+
+      if (
+        res.evaluatedQuestionId !== submittedQuestion.id ||
+        res.evaluatedQuestion !== submittedQuestion.question
+      ) {
+        throw new Error(
+          "Question verification failed: evaluation response did not match the selected question."
+        );
+      }
+
       saveInterviewEvaluation({
-        questionId: activeQuestion.id,
-        question: activeQuestion.question,
-        userAnswer: answerText.trim(),
+        questionId: submittedQuestion.id,
+        question: submittedQuestion.question,
+        userAnswer: trimmedAnswer,
         feedbackSummary: res.feedbackSummary,
         strengths: res.strengths,
         improvements: res.improvements,
@@ -176,8 +234,9 @@ export function InterviewPrepPanel() {
               <select
                 id="interview-career"
                 value={careerId}
+                disabled={genLoading || evalLoading}
                 onChange={(e) => setCareerId(e.target.value)}
-                className="flex h-10 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-10 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 {CAREER_PATHS.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -194,9 +253,10 @@ export function InterviewPrepPanel() {
                   <button
                     key={lvl}
                     type="button"
+                    disabled={genLoading || evalLoading}
                     onClick={() => setDifficulty(lvl)}
                     className={cn(
-                      "h-10 rounded-lg border text-sm font-medium transition-colors cursor-pointer",
+                      "h-10 rounded-lg border text-sm font-medium transition-colors cursor-pointer disabled:opacity-60",
                       difficulty === lvl
                         ? "border-navy bg-navy text-white"
                         : "border-border bg-card text-muted-foreground hover:text-foreground"
@@ -222,6 +282,20 @@ export function InterviewPrepPanel() {
             </div>
           )}
 
+          {hasUnregeneratedSelectionChange && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Currently showing questions for{" "}
+              <strong>
+                {batchCareer?.title ?? practice?.careerId} ({practice?.difficulty})
+              </strong>
+              . Click <strong>Regenerate Questions</strong> to fetch new questions for{" "}
+              <strong>
+                {selectedCareer?.title} ({difficulty})
+              </strong>
+              .
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             {practice?.source ? (
               <AiSourceBadge
@@ -236,7 +310,7 @@ export function InterviewPrepPanel() {
             <Button
               type="button"
               variant="accent"
-              disabled={genLoading}
+              disabled={genLoading || evalLoading}
               onClick={handleGenerateQuestions}
             >
               {genLoading ? (
@@ -276,19 +350,16 @@ export function InterviewPrepPanel() {
             </div>
             {questions.map((q, idx) => {
               const isSelected = q.id === activeQuestion.id;
-              const isDone = Boolean(practice?.evaluations[q.id]);
+              const savedEval = practice?.evaluations[q.id];
+              const isDone = Boolean(savedEval && savedEval.question === q.question);
               return (
                 <button
                   key={q.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedQuestionId(q.id);
-                    setAnswerText(practice?.evaluations[q.id]?.userAnswer ?? "");
-                    setShowHint(false);
-                    setErrorMsg(null);
-                  }}
+                  disabled={evalLoading}
+                  onClick={() => handleSelectQuestion(q.id)}
                   className={cn(
-                    "w-full text-left rounded-xl border p-3.5 space-y-1.5 transition-colors cursor-pointer",
+                    "w-full text-left rounded-xl border p-3.5 space-y-1.5 transition-colors cursor-pointer disabled:opacity-60",
                     isSelected
                       ? "border-amber-500 bg-amber-500/10"
                       : "border-border bg-card hover:bg-muted/50"
@@ -315,7 +386,12 @@ export function InterviewPrepPanel() {
             <CardHeader className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Badge variant="navy">{activeQuestion.focusTopic}</Badge>
-                <Badge variant="outline">{activeQuestion.difficulty}</Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline">
+                    {batchCareer?.title ?? selectedCareer?.title}
+                  </Badge>
+                  <Badge variant="outline">{activeQuestion.difficulty}</Badge>
+                </div>
               </div>
               <CardTitle className="text-base sm:text-lg leading-snug">
                 {activeQuestion.question}
@@ -344,9 +420,10 @@ export function InterviewPrepPanel() {
                   id="interview-answer"
                   rows={5}
                   value={answerText}
+                  disabled={evalLoading}
                   onChange={(e) => setAnswerText(e.target.value)}
                   placeholder="Structure your answer: define the concept, explain how/why it works, and share one concrete example..."
-                  className="w-full rounded-xl border border-input bg-card p-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-xl border border-input bg-card p-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 />
                 <div className="flex justify-end">
                   <Button
@@ -377,6 +454,12 @@ export function InterviewPrepPanel() {
                       source={activeEvaluation.source}
                       fallbackReason={activeEvaluation.fallbackReason}
                     />
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Evaluated for:{" "}
+                    <span className="font-medium text-foreground">
+                      {activeEvaluation.question}
+                    </span>
                   </div>
                   <p className="text-sm text-foreground leading-relaxed rounded-lg bg-muted/40 p-3.5 border border-border">
                     {activeEvaluation.feedbackSummary}
