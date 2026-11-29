@@ -8,8 +8,8 @@ Wayfinder is an intelligent career companion built for university students and s
 
 ## Live Demo & Working Video
 
-* **Working Project Screen Recording (Google Drive):** `[Add Public Google Drive Video Link Here]` *(Set sharing to "Anyone with the link can view" before submitting on Unstop.)*
-* **Live Hosted URL (Optional Vercel Deployment):** `[Add Deployed Vercel URL Here After Deployment]`
+* **Working Project Screen Recording (Google Drive):** [Watch Demo Video on Google Drive](https://drive.google.com/file/d/1HxgAbZSVTdwe5oCMJubSmhsXm5yIYaE7/view?usp=sharing)
+* **Live Hosted URL (Vercel):** [https://wayfinder-ai-career-platform.vercel.app](https://wayfinder-ai-career-platform.vercel.app)
 
 ---
 
